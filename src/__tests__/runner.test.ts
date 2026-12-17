@@ -28,6 +28,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   await rm(home, { recursive: true, force: true });
 });
@@ -78,12 +79,32 @@ describe('runJob', () => {
     expect((await runJob(makeJob(['/bin/sh', '-c', ':']), 'manual')).exitCode).toBe(0);
   });
 
-  it('stops the process group even when a grandchild ignores SIGTERM', async () => {
-    const script = 'trap "" TERM; /bin/sleep 3; echo survivor';
-    const record = await runJob(makeJob(['/bin/sh', '-c', script], 100), 'scheduled');
+  it.each([
+    ['a shell waiting for a child', 'trap "" TERM; /bin/sleep 5; echo survivor'],
+    ['a single process', 'trap "" TERM; exec /bin/sleep 5'],
+    ['a child holding stdout after its parent exits', '(trap "" TERM; exec /bin/sleep 5) & wait'],
+  ])('escalates only once when timing out %s', async (_, script) => {
+    const kill = vi.spyOn(process, 'kill');
+    const record = await runJob(makeJob(['/bin/sh', '-c', script], 200), 'scheduled');
+    const signals = kill.mock.calls.filter(([pid]) => pid < 0).map(([, signal]) => signal);
+    expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
     expect(record).toMatchObject({ exitCode: 124, timedOut: true });
-    expect(record.durationMs).toBeLessThan(2500);
+    expect(record.durationMs).toBeLessThan(4000);
     expect(await logs(name, 10)).not.toContain('survivor');
+  });
+
+  it('logs a cleanup error without overwriting the timeout exit code', async () => {
+    const kill = process.kill;
+    vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (pid < 0 && signal === 'SIGKILL') {
+        throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+      }
+      return kill(pid, signal);
+    });
+    const record = await runJob(makeJob(['/bin/sleep', '5'], 100), 'manual');
+    expect(record).toMatchObject({ exitCode: 124, timedOut: true });
+    expect(await history(name, 1)).toEqual([record]);
+    expect(await logs(name, 10)).toContain('kill EPERM');
   });
 
   it('preserves the head and tail of noisy output and rotates past the cap', async () => {

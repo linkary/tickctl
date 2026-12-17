@@ -1,6 +1,6 @@
 {
   "name": "tickctl",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "description": "Manage scheduled commands, run history and logs with macOS launchd and Linux cron",
   "type": "module",
   "license": "MIT",
@@ -28,6 +28,7 @@
     "clean": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\"",
     "check": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run",
+    "test:package": "node scripts/test-package.mjs",
     "test:watch": "vitest",
     "prepack": "npm run clean && npm run build",
     "prepublishOnly": "npm run check && npm test",

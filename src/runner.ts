@@ -29,14 +29,6 @@ async function notify(name: string, code: number) {
   await promisify(execFile)(program, args, { timeout: 3000 }).catch(() => {});
 }
 
-function signalGroup(pid: number, signal: NodeJS.Signals) {
-  try {
-    process.kill(-pid, signal);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-  }
-}
-
 async function execute(job: Job) {
   const output = captureOutput();
   const [program, ...args] = job.command;
@@ -60,13 +52,32 @@ async function execute(job: Job) {
       );
     });
 
+    function signalGroup(signal: NodeJS.Signals) {
+      if (!child.pid) return;
+      try {
+        process.kill(-child.pid, signal);
+      } catch (error) {
+        const failure = error as NodeJS.ErrnoException;
+        if (failure.code !== 'ESRCH') output.write(Buffer.from(failure.message + '\n'));
+      }
+    }
+
     let escalation: NodeJS.Timeout | undefined;
+    function killDescendants() {
+      signalGroup('SIGKILL');
+    }
+
     function stop(signal: 'SIGTERM' | 'SIGINT', timeout = false) {
       if (!child.pid || exitCode !== undefined) return;
       timedOut = timeout;
       exitCode = timeout ? 124 : 128 + constants.signals[signal];
-      signalGroup(child.pid, signal);
-      escalation = setTimeout(() => signalGroup(child.pid!, 'SIGKILL'), 500);
+      signalGroup(signal);
+      escalation = setTimeout(() => {
+        escalation = undefined;
+        // Reap the shell first so it cannot advance when its foreground command dies.
+        if (child.kill('SIGKILL')) child.once('exit', killDescendants);
+        else killDescendants();
+      }, 500);
     }
 
     const interrupt = () => stop('SIGINT');
@@ -84,12 +95,13 @@ async function execute(job: Job) {
       clearTimeout(escalation);
       process.off('SIGINT', interrupt);
       process.off('SIGTERM', terminate);
-      if (escalation && child.pid) signalGroup(child.pid, 'SIGKILL');
+      // The leader may have closed its pipes before the grace period expired.
+      if (escalation) killDescendants();
     }
   } catch (error) {
     const failure = error as NodeJS.ErrnoException;
     output.write(Buffer.from(failure.message));
-    exitCode = failure.code === 'ENOENT' ? 127 : 126;
+    exitCode ??= failure.code === 'ENOENT' ? 127 : 126;
   }
   return { exitCode, timedOut, output: output.text() };
 }
