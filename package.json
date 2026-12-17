@@ -1,0 +1,54 @@
+{
+  "name": "tickctl",
+  "version": "2.0.2",
+  "description": "Manage scheduled commands, run history and logs with macOS launchd and Linux cron",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/linkary/tickctl.git"
+  },
+  "keywords": [
+    "cli",
+    "cron",
+    "launchd",
+    "macos",
+    "linux",
+    "scheduler"
+  ],
+  "bin": {
+    "tickctl": "dist/index.js"
+  },
+  "files": [
+    "dist/index.js",
+    "skills/tickctl/SKILL.md"
+  ],
+  "scripts": {
+    "build": "tsc --noEmit && esbuild src/index.ts --bundle --platform=node --target=node22.4 --format=esm --packages=external --minify --outfile=dist/index.js && chmod +x dist/index.js",
+    "clean": "node --input-type=module -e \"import { rm } from 'node:fs/promises'; await rm('dist', { recursive: true, force: true })\"",
+    "check": "tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "prepack": "npm run clean && npm run build",
+    "prepublishOnly": "npm run check && npm test",
+    "pack:release": "npm run build && node scripts/pack-release.mjs"
+  },
+  "engines": {
+    "node": ">=22.4.0"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "dependencies": {
+    "plist": "^3.1.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/plist": "^3.0.5",
+    "esbuild": "^0.27.3",
+    "typescript": "^5.7.2",
+    "vitest": "^4.0.18"
+  }
+}
